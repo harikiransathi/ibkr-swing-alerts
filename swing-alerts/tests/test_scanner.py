@@ -110,3 +110,26 @@ def test_ibs_filter_and_rsi50_exit():
     # Strong bounce (+5%) -> RSI(2) > 50 -> SELL!
     ev3 = rules.step(state, "2026-11-26", {"AAA": p_dip * 1.05}, {"AAA": DIP + [p_dip, p_dip * 1.001]}, ["AAA"], cfg)
     assert any(e["type"] == "sell" and "RSI(2)" in e["why"] for e in ev3) and "AAA" not in state["positions"]
+
+
+def test_min_breadth_blocks_solo_dip_and_preview():
+    from alerts import rules
+    cfg = {"buy_usd": 3000, "cap_usd": 30000, "max_buys": 3, "max_days": 7,
+           "ibs_max": 0.25, "exit_mode": "rsi2_gt_50", "exit_rsi": 50, "min_breadth": 3}
+    p_dip = DIP[-1] * 0.97
+    hl = {s: (p_dip + 9.0, p_dip - 1.0) for s in ("AAA", "BBB", "CCC")}
+    # Only 2/3 oversold -> blocked by min_breadth=3 in both preview and step
+    px2 = {"AAA": p_dip, "BBB": p_dip, "CCC": UP[-1] + 1.0}
+    h2 = {"AAA": DIP, "BBB": DIP, "CCC": UP}
+    prev = rules.preview({}, px2, h2, ["AAA", "BBB", "CCC"], cfg, day_hl=hl)
+    assert any("skip (breadth 2/3 < 3)" in ln for ln in prev) and not any("BUY at 3:55" in ln for ln in prev)
+    state = {}
+    ev = rules.step(state, "2026-11-24", px2, h2, ["AAA", "BBB", "CCC"], cfg, day_hl=hl)
+    assert not ev and not state.get("positions")
+    # All 3/3 oversold -> allowed
+    px3 = {"AAA": p_dip, "BBB": p_dip, "CCC": p_dip}
+    h3 = {"AAA": DIP, "BBB": DIP, "CCC": DIP}
+    prev3 = rules.preview({}, px3, h3, ["AAA", "BBB", "CCC"], cfg, day_hl=hl)
+    assert sum("BUY at 3:55" in ln for ln in prev3) == 3
+    ev3 = rules.step(state, "2026-11-24", px3, h3, ["AAA", "BBB", "CCC"], cfg, day_hl=hl)
+    assert sum(e["type"] == "buy" for e in ev3) == 3

@@ -20,7 +20,7 @@ rules:                      # upgraded Config B (pivot-live/tools/stock_swing_oo
   ibs_max: 0.25             # require close in bottom 25% of today's H-L range (cuts DD, lifts Sharpe 0.96 -> 1.14)
   exit_mode: rsi2_gt_50     # rsi2_gt_50 (recommended for LEAPS) or up_day
   exit_rsi: 50
-  min_breadth: 1            # every BUY alert prints breadth X/12; set to 3 to auto-filter out isolated single-stock dips
+  min_breadth: 3            # require >= 3/12 leaders oversold (RSI2<10); rolling Top-12 shares 2013-2026: +$53.7k PF 2.41 Sh 1.07 vs +$49.3k Sh 0.92 at 1 (breadth<=2 netted -$304)
 
 sanity_max_move: 0.25       # warn if a price is more than 25% away from yesterday's close
 

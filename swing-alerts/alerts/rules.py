@@ -125,6 +125,7 @@ def preview(state: dict, prices: dict[str, float], hist: dict[str, list[float]],
     exit_mode = str(cfg.get("exit_mode", "up_day"))
     exit_rsi = float(cfg.get("exit_rsi", 50.0))
     ibs_max = cfg.get("ibs_max")
+    min_breadth = int(cfg.get("min_breadth", 1))
     hl_map = day_hl or {}
     for sym, ps in sorted(state.get("positions", {}).items()):
         p, h = prices.get(sym), hist.get(sym) or []
@@ -152,14 +153,27 @@ def preview(state: dict, prices: dict[str, float], hist: dict[str, list[float]],
                 nb = len(ps["buys"])
                 add = (f", add #{nb + 1} if below {ps['buys'][-1]['px'] - a:.2f}" if nb < int(cfg["max_buys"]) else "")
                 out.append(f"{sym}: held day {day}, now {p:.2f} vs yesterday {h[-1]:.2f} -> hold{add}")
+    rsi_map = {}
     for sym in universe:
         p, h = prices.get(sym), hist.get(sym) or []
-        if sym in state.get("positions", {}) or p is None or len(h) < 30:
+        if p is not None and len(h) >= 30:
+            r = rsi2(h + [p])
+            if math.isfinite(r):
+                rsi_map[sym] = r
+    n_oversold = sum(1 for r in rsi_map.values() if r < 10)
+    for sym in universe:
+        p = prices.get(sym)
+        if sym in state.get("positions", {}) or p is None or sym not in rsi_map:
             continue
-        r = rsi2(h + [p])
+        r = rsi_map[sym]
         if r < 20:
             iv = ibs_val(p, hl_map.get(sym))
             ibs_ok = (ibs_max is None or iv is None or iv < float(ibs_max))
             ibs_txt = f", IBS {iv:.2f}" if iv is not None else ""
-            out.append(f"{sym}: RSI(2) {r:.1f}{ibs_txt} at {p:.2f} -> {'BUY at 3:55 if it stays' if (r < 10 and ibs_ok) else 'close to a buy'}")
+            if r < 10 and ibs_ok:
+                action = ("BUY at 3:55 if it stays" if n_oversold >= min_breadth
+                          else f"skip (breadth {n_oversold}/{len(universe)} < {min_breadth})")
+            else:
+                action = "close to a buy"
+            out.append(f"{sym}: RSI(2) {r:.1f}{ibs_txt} at {p:.2f} -> {action}")
     return out
