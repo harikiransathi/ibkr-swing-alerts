@@ -194,8 +194,19 @@ class Scanner:
                 extra = f"RSI(2) {e['rsi2']:.1f} < 10{ibs_txt}{br_txt}"
             else:
                 extra = f"price is more than 1 ATR ({e['atr']:.2f}) below the last buy {e['prev_buy']:.2f}"
-            return (f"{what} {e['sym']} @ {e['px']:.2f}\n{extra}. Paper size ${size:,.0f}. "
-                    f"Sell rule: {sell_desc}.")
+            msg = (f"{what} {e['sym']} @ {e['px']:.2f}\n{extra}. Paper size ${size:,.0f}. "
+                   f"Sell rule: {sell_desc}.")
+            lh = self.cfg.get("leaps_hint") or {}
+            if lh.get("enabled", False):
+                from .leaps_scanner import best_leaps_hint_line
+                hint = best_leaps_hint_line(
+                    e["sym"],
+                    budget_usd=float(lh.get("budget_usd", 5000.0)),
+                    max_spread_pct=float(lh.get("max_spread_pct", 5.0)),
+                )
+                if hint:
+                    msg = f"{msg}\n{hint}"
+            return msg
         if e["type"] == "sell":
             legs = ", ".join(f"{b['px']:.2f} ({b['date'][5:]})" for b in e["legs"])
             return (f"SELL {e['sym']} @ {e['exit']:.2f} - all {e['buys']} buy(s): {legs}\nReason: {e['why']}. "

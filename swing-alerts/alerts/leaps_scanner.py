@@ -261,6 +261,32 @@ def best_per_symbol(candidates: list[LeapsCandidate]) -> list[LeapsCandidate]:
     return out
 
 
+def best_leaps_hint_line(
+    symbol: str,
+    *,
+    budget_usd: float = 5000.0,
+    max_spread_pct: float = 5.0,
+) -> str | None:
+    """Return a concise one-line TFSA LEAPS suggestion for Telegram BUY/ADD alerts (fault-isolated, read-only)."""
+    try:
+        _, cands = scan_leaps(
+            [symbol.upper()],
+            budget_usd=budget_usd,
+            max_spread_pct=max_spread_pct,
+            active_swing_symbols={symbol.upper()},
+        )
+        if not cands:
+            return None
+        c = cands[0]
+        return (
+            f"TFSA LEAPS hint (~${budget_usd:,.0f}): {c.symbol} {c.expiry} ${c.strike:.0f}C x{c.contracts} "
+            f"| Limit Mid ${c.mid:.2f} (${c.total_cost_usd:,.0f}) | Delta {c.delta:.2f} "
+            f"| Spread {c.spread_pct:.1f}% | Annual Rent {c.annual_rent_pct:.1f}%"
+        )
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def format_report(
     stock_ctx: dict[str, dict[str, Any]],
     candidates: list[LeapsCandidate],

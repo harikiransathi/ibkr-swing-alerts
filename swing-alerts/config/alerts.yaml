@@ -36,3 +36,8 @@ universe:
 
 files:
   state_dir: state
+
+leaps_hint:
+  enabled: true             # attach #1 ranked ~$5,000 TFSA LEAPS contract + Limit Mid to BUY/ADD Telegram alerts
+  budget_usd: 5000.0
+  max_spread_pct: 5.0
