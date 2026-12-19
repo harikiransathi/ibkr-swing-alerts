@@ -21,6 +21,9 @@ rules:                      # upgraded Config B (pivot-live/tools/stock_swing_oo
   exit_mode: rsi2_gt_50     # rsi2_gt_50 (recommended for LEAPS) or up_day
   exit_rsi: 50
   min_breadth: 3            # require >= 3/12 leaders oversold (RSI2<10); rolling Top-12 shares 2013-2026: +$53.7k PF 2.41 Sh 1.07 vs +$49.3k Sh 0.92 at 1 (breadth<=2 netted -$304)
+  bear_regime_symbol: QQQ   # benchmark for 200-day SMA bear-market shield (2013-2026: Sharpe 2.05 -> 2.15, cuts DD -$3,035 -> -$2,543, keeps 14/14 green yrs)
+  bear_sma_days: 200        # bear market = benchmark close < SMA(200)
+  bear_max_buys: 1          # 1-leg only in bear markets (no 2x/3x averaging down into falling knives)
 
 sanity_max_move: 0.25       # warn if a price is more than 25% away from yesterday's close
 

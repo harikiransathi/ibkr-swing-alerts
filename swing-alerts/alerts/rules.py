@@ -37,11 +37,29 @@ def ibs_val(price: float, hl: tuple[float, float] | None) -> float | None:
     return float((price - lo) / (hi - lo))
 
 
+def effective_max_buys(prices: dict[str, float], hist: dict[str, list[float]], cfg: dict) -> tuple[int, bool]:
+    """Return (effective_max_buys, is_bear_regime). When bear_regime_symbol < SMA(bear_sma_days), cap to bear_max_buys."""
+    max_buys = int(cfg["max_buys"])
+    bear_sym = cfg.get("bear_regime_symbol")
+    bear_max = cfg.get("bear_max_buys")
+    bear_days = int(cfg.get("bear_sma_days", 200))
+    if bear_sym and bear_max is not None and bear_days > 0:
+        bp = prices.get(bear_sym)
+        bh = hist.get(bear_sym) or []
+        if bp is not None and len(bh) >= bear_days - 1:
+            window = (bh + [bp])[-bear_days:]
+            sma = sum(window) / bear_days
+            if math.isfinite(sma) and bp < sma:
+                return min(max_buys, int(bear_max)), True
+    return max_buys, False
+
+
 def step(state: dict, day: str, prices: dict[str, float], hist: dict[str, list[float]], universe: list[str],
          cfg: dict, day_hl: dict[str, tuple[float, float]] | None = None) -> list[dict]:
     """Apply one decision day to `state` (mutated) and return the events (sell / buy / add / skip)."""
-    size, cap, max_buys, max_days = (float(cfg["buy_usd"]), float(cfg["cap_usd"]), int(cfg["max_buys"]),
-                                     int(cfg["max_days"]))
+    size, cap, base_max_buys, max_days = (float(cfg["buy_usd"]), float(cfg["cap_usd"]), int(cfg["max_buys"]),
+                                          int(cfg["max_days"]))
+    max_buys, is_bear = effective_max_buys(prices, hist, cfg)
     exit_mode = str(cfg.get("exit_mode", "up_day"))
     exit_rsi = float(cfg.get("exit_rsi", 50.0))
     ibs_max = cfg.get("ibs_max")
@@ -94,8 +112,14 @@ def step(state: dict, day: str, prices: dict[str, float], hist: dict[str, list[f
         iv = ibs_val(p, hl_map.get(sym))
         if sym in pos:
             last = pos[sym]["buys"][-1]["px"]
-            if len(pos[sym]["buys"]) < max_buys and p < last - a:
+            n_held = len(pos[sym]["buys"])
+            if n_held < max_buys and p < last - a:
                 cands.append((r, sym, "add", p, a, last, iv))
+            elif is_bear and n_held < base_max_buys and p < last - a:
+                bear_sym = cfg.get("bear_regime_symbol", "QQQ")
+                bear_days = int(cfg.get("bear_sma_days", 200))
+                ev.append({"type": "skip", "sym": sym, "kind": "add", "px": p, "rsi2": round(r, 2),
+                           "why": f"bear shield ({bear_sym} < SMA{bear_days}): capped at {max_buys} buy(s)"})
         elif r < 10 and n_oversold >= min_breadth:
             if ibs_max is not None and iv is not None and iv >= float(ibs_max):
                 continue
@@ -114,7 +138,8 @@ def step(state: dict, day: str, prices: dict[str, float], hist: dict[str, list[f
         ev.append({"type": kind, "sym": sym, "px": p, "rsi2": round(r, 2), "atr": round(a, 2), "prev_buy": last,
                    "n": len(pos[sym]["buys"]), "max": max_buys, "used": used,
                    "ibs": round(iv, 2) if iv is not None else None,
-                   "breadth": (n_oversold, len(universe))})
+                   "breadth": (n_oversold, len(universe)),
+                   "bear_mode": is_bear})
     return ev
 
 
@@ -126,6 +151,7 @@ def preview(state: dict, prices: dict[str, float], hist: dict[str, list[float]],
     exit_rsi = float(cfg.get("exit_rsi", 50.0))
     ibs_max = cfg.get("ibs_max")
     min_breadth = int(cfg.get("min_breadth", 1))
+    eff_max_buys, is_bear = effective_max_buys(prices, hist, cfg)
     hl_map = day_hl or {}
     for sym, ps in sorted(state.get("positions", {}).items()):
         p, h = prices.get(sym), hist.get(sym) or []
@@ -141,7 +167,8 @@ def preview(state: dict, prices: dict[str, float], hist: dict[str, list[float]],
             else:
                 a = atr(h + [p])
                 nb = len(ps["buys"])
-                add = (f", add #{nb + 1} if below {ps['buys'][-1]['px'] - a:.2f}" if nb < int(cfg["max_buys"]) else "")
+                add = (f", add #{nb + 1} if below {ps['buys'][-1]['px'] - a:.2f}" if nb < eff_max_buys
+                       else (" (bear shield: no adds)" if is_bear and nb < int(cfg["max_buys"]) else ""))
                 out.append(f"{sym}: held day {day}, RSI(2) {r_now:.1f} -> hold{add}")
         else:
             if p > h[-1]:
@@ -151,7 +178,8 @@ def preview(state: dict, prices: dict[str, float], hist: dict[str, list[float]],
             else:
                 a = atr(h + [p])
                 nb = len(ps["buys"])
-                add = (f", add #{nb + 1} if below {ps['buys'][-1]['px'] - a:.2f}" if nb < int(cfg["max_buys"]) else "")
+                add = (f", add #{nb + 1} if below {ps['buys'][-1]['px'] - a:.2f}" if nb < eff_max_buys
+                       else (" (bear shield: no adds)" if is_bear and nb < int(cfg["max_buys"]) else ""))
                 out.append(f"{sym}: held day {day}, now {p:.2f} vs yesterday {h[-1]:.2f} -> hold{add}")
     rsi_map = {}
     for sym in universe:

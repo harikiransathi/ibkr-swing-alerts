@@ -133,3 +133,38 @@ def test_min_breadth_blocks_solo_dip_and_preview():
     assert sum("BUY at 3:55" in ln for ln in prev3) == 3
     ev3 = rules.step(state, "2026-11-24", px3, h3, ["AAA", "BBB", "CCC"], cfg, day_hl=hl)
     assert sum(e["type"] == "buy" for e in ev3) == 3
+
+
+def test_bear_cap_blocks_adds_below_qqq_sma200():
+    """Bear shield: when QQQ < SMA(200), 1st buy still fires but 2nd/3rd adds are capped in both step() and preview()."""
+    from alerts import rules
+
+    cfg = {
+        "buy_usd": 3000, "cap_usd": 30000, "max_buys": 3, "max_days": 7,
+        "ibs_max": 0.25, "exit_mode": "rsi2_gt_50", "exit_rsi": 50, "min_breadth": 1,
+        "bear_regime_symbol": "QQQ", "bear_sma_days": 200, "bear_max_buys": 1,
+    }
+    qqq_hist = [500.0] * 210
+    p_dip = DIP[-1] - 5.0
+    hl = {"AAA": (p_dip + 9.0, p_dip - 1.0)}
+    # 1. Bear market (QQQ = 480 < SMA200 ~500): 1st buy allowed with max=1 & bear_mode=True
+    state = {}
+    ev1 = rules.step(state, "2026-12-18", {"AAA": p_dip, "QQQ": 480.0}, {"AAA": DIP, "QQQ": qqq_hist}, ["AAA"], cfg, day_hl=hl)
+    assert len(ev1) == 1 and ev1[0]["type"] == "buy" and ev1[0]["max"] == 1 and ev1[0]["bear_mode"] is True
+
+    # 2. Next day drops > 1 ATR further in bear market -> add is SKIPPED (bear shield) and preview says no adds
+    p_add = p_dip - 10.0
+    hist2 = {"AAA": DIP + [p_dip], "QQQ": qqq_hist + [480.0]}
+    prev_bear = rules.preview(state, {"AAA": p_add, "QQQ": 475.0}, hist2, ["AAA"], cfg)
+    assert any("bear shield: no adds" in ln for ln in prev_bear) and not any("add #2" in ln for ln in prev_bear)
+    ev2 = rules.step(state, "2026-12-21", {"AAA": p_add, "QQQ": 475.0}, hist2, ["AAA"], cfg)
+    assert len(state["positions"]["AAA"]["buys"]) == 1
+    assert any(e["type"] == "skip" and "bear shield" in e["why"] for e in ev2)
+
+    # 3. Bull market (QQQ = 520 > SMA200 ~500): same drop triggers add #2 normally
+    prev_bull = rules.preview(state, {"AAA": p_add, "QQQ": 520.0}, hist2, ["AAA"], cfg)
+    assert any("add #2" in ln for ln in prev_bull)
+    ev3 = rules.step(state, "2026-12-22", {"AAA": p_add, "QQQ": 520.0}, hist2, ["AAA"], cfg)
+    assert any(e["type"] == "add" and e["n"] == 2 and e["bear_mode"] is False for e in ev3)
+    assert len(state["positions"]["AAA"]["buys"]) == 2
+

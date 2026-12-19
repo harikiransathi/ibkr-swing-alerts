@@ -122,7 +122,11 @@ class Scanner:
 
     def load_history(self) -> None:
         yahoo = YahooData()
-        need = sorted(set(self.syms) | set(self.state["positions"]))
+        need_set = set(self.syms) | set(self.state["positions"])
+        bear_sym = self.r.get("bear_regime_symbol")
+        if bear_sym:
+            need_set.add(str(bear_sym))
+        need = sorted(need_set)
         for s in need:
             for src in ([self.src, yahoo] if self.src.name == "IB" else [yahoo]):
                 try:
