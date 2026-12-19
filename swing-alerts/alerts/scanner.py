@@ -301,6 +301,18 @@ class Scanner:
         order = ("sell", "buy", "add", "skip", "stale")
         for e in sorted((e for e in events if e["type"] in order), key=lambda e: order.index(e["type"])):
             self.send(self.fmt(e))
+        lh = self.cfg.get("leaps_hint") or {}
+        buy_syms = [e["sym"] for e in events if e.get("type") in ("buy", "add")]
+        if lh.get("enabled", False) and buy_syms:
+            from .leaps_scanner import best_cross_stock_leaps_summary
+            pick_msg = best_cross_stock_leaps_summary(
+                buy_syms,
+                budget_usd=float(lh.get("budget_usd", 5000.0)),
+                max_spread_pct=float(lh.get("max_spread_pct", 5.0)),
+                top_n=2,
+            )
+            if pick_msg:
+                self.send(pick_msg)
         self.send(f"{key} decision at {self.state['decisions'][key]['at'][11:16]} on {source} prices: "
                   f"{sum(e['type'] == 'sell' for e in events)} sell, "
                   f"{sum(e['type'] in ('buy', 'add') for e in events)} buy\n" + self.summary())

@@ -53,6 +53,8 @@ class LeapsCandidate:
     off_52w_high_pct: float
     rsi2: float
     score: float
+    effective_leverage: float = 0.0
+    est_3pct_bounce_usd: float = 0.0
 
 
 def bs_delta(spot: float, strike: float, years: float, rate: float, sigma: float) -> float:
@@ -197,7 +199,7 @@ def scan_leaps(
                 if not (min_delta <= delta <= max_delta):
                     continue
 
-                for qty in (1, 2):
+                for qty in range(1, 6):
                     total_cost = mid * 100.0 * qty
                     if not (min_cost <= total_cost <= max_cost):
                         continue
@@ -207,6 +209,8 @@ def scan_leaps(
                     be_px = strike + mid
                     be_pct = (be_px / spot - 1.0) * 100.0
                     iv_pct = iv * 100.0
+                    eff_lev = (delta * spot / mid) if mid > 0 else 0.0
+                    est_3pct = 0.03 * spot * delta * 100.0 * qty
                     score = score_leaps_candidate(
                         delta=delta,
                         annual_rent_pct=ann_rent,
@@ -243,6 +247,8 @@ def scan_leaps(
                             off_52w_high_pct=round(off_hi, 1),
                             rsi2=round(rsi2, 1),
                             score=score,
+                            effective_leverage=round(eff_lev, 2),
+                            est_3pct_bounce_usd=round(est_3pct, 0),
                         )
                     )
 
@@ -280,9 +286,43 @@ def best_leaps_hint_line(
         c = cands[0]
         return (
             f"TFSA LEAPS hint (~${budget_usd:,.0f}): {c.symbol} {c.expiry} ${c.strike:.0f}C x{c.contracts} "
-            f"| Limit Mid ${c.mid:.2f} (${c.total_cost_usd:,.0f}) | Delta {c.delta:.2f} "
-            f"| Spread {c.spread_pct:.1f}% | Annual Rent {c.annual_rent_pct:.1f}%"
+            f"| Limit Mid ${c.mid:.2f} (${c.total_cost_usd:,.0f}) | Delta {c.delta:.2f} ({c.effective_leverage:.1f}x) "
+            f"| Spread {c.spread_pct:.1f}% | Annual Rent {c.annual_rent_pct:.1f}% | Est +3% Bounce ~+${c.est_3pct_bounce_usd:,.0f}"
         )
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def best_cross_stock_leaps_summary(
+    symbols: list[str],
+    *,
+    budget_usd: float = 5000.0,
+    max_spread_pct: float = 5.0,
+    top_n: int = 2,
+) -> str | None:
+    """Rank ALL triggered BUY/ADD stocks head-to-head and return a concise Telegram '#1 BEST LEAPS PICK' summary."""
+    syms = sorted({s.upper() for s in symbols if s})
+    if not syms:
+        return None
+    try:
+        _, cands = scan_leaps(
+            syms,
+            budget_usd=budget_usd,
+            max_spread_pct=max_spread_pct,
+            active_swing_symbols=set(syms),
+        )
+        picks = best_per_symbol(cands)[:top_n]
+        if not picks:
+            return None
+        lines = [f"BEST TFSA LEAPS PICK TODAY (~${budget_usd:,.0f} budget across {', '.join(syms)}):"]
+        for i, c in enumerate(picks, 1):
+            label = "#1 BEST PICK" if i == 1 else f"#{i} RUNNER-UP"
+            lines.append(
+                f"  {label}: {c.symbol} {c.expiry} ({c.days_to_expiry}d) ${c.strike:.0f} Call x{c.contracts}\n"
+                f"    Limit Mid ${c.mid:.2f} (Cost ${c.total_cost_usd:,.0f}) | Delta {c.delta:.2f} ({c.effective_leverage:.1f}x lev) "
+                f"| Rent {c.annual_rent_pct:.1f}%/yr | Spread {c.spread_pct:.1f}% | Est +3% Bounce ~+${c.est_3pct_bounce_usd:,.0f}"
+            )
+        return "\n".join(lines)
     except Exception:  # noqa: BLE001
         return None
 

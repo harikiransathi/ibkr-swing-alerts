@@ -168,3 +168,32 @@ def test_bear_cap_blocks_adds_below_qqq_sma200():
     assert any(e["type"] == "add" and e["n"] == 2 and e["bear_mode"] is False for e in ev3)
     assert len(state["positions"]["AAA"]["buys"]) == 2
 
+
+def test_cross_stock_leaps_summary_ranks_best_pick(monkeypatch):
+    """Verify cross-stock TFSA LEAPS summary picks #1 Best and #2 Runner-Up with leverage & +3% bounce."""
+    from alerts import leaps_scanner as ls
+
+    c1 = ls.LeapsCandidate(
+        symbol="NVDA", expiry="2028-01-21", days_to_expiry=399, strike=100.0, contracts=1,
+        bid=54.45, ask=54.85, mid=54.65, total_cost_usd=5465.0, delta=0.82,
+        implied_vol_pct=60.4, realized_vol_30d_pct=110.7, intrinsic_usd=41.22, extrinsic_usd=13.43,
+        annual_rent_pct=8.7, breakeven_px=154.65, breakeven_pct=9.5, spread_pct=0.7,
+        open_interest=7189, is_active_swing_alert=True, spot=141.22, off_52w_high_pct=-41.9,
+        rsi2=4.2, score=22.0, effective_leverage=2.12, est_3pct_bounce_usd=347.0,
+    )
+    c2 = ls.LeapsCandidate(
+        symbol="GOOG", expiry="2028-01-21", days_to_expiry=399, strike=300.0, contracts=1,
+        bid=40.00, ask=40.85, mid=40.42, total_cost_usd=4042.0, delta=0.56,
+        implied_vol_pct=42.5, realized_vol_30d_pct=40.1, intrinsic_usd=0.0, extrinsic_usd=40.42,
+        annual_rent_pct=13.3, breakeven_px=340.42, breakeven_pct=22.2, spread_pct=2.1,
+        open_interest=9306, is_active_swing_alert=True, spot=278.61, off_52w_high_pct=-31.0,
+        rsi2=5.1, score=-3.0, effective_leverage=3.86, est_3pct_bounce_usd=468.0,
+    )
+    monkeypatch.setattr(ls, "scan_leaps", lambda *a, **kw: ({}, [c1, c2]))
+    msg = ls.best_cross_stock_leaps_summary(["GOOG", "NVDA"], budget_usd=5000.0, top_n=2)
+    assert msg is not None
+    assert "#1 BEST PICK: NVDA 2028-01-21" in msg
+    assert "#2 RUNNER-UP: GOOG 2028-01-21" in msg
+    assert "Est +3% Bounce ~+$347" in msg
+
+
